@@ -130,9 +130,7 @@ function makeRefreshRow(action, noun) {
 // live in their own storage key (per browser profile, not synced) so an
 // Options save can't clobber them.
 var SFNAV_LABS_KEY = 'sfnavLabs';
-var SFNAV_LABS = {
-  export: '@export — run SOQL and view the results'
-};
+var SFNAV_LABS = {};
 var sfnavLabsState = {};
 
 (function loadLabs() {
@@ -207,7 +205,7 @@ var SHORTCUTS = [
     tipTitle: '@soql — SOQL from plain English', tipBody: 'Describe your query in natural language. Requires an AI provider key.',       tipExample: '@soql accounts with no opportunity\n  in the last 6 months' },
   { id: 'flow-debug', aliases: 'debug flow-debug',       label: '@debug',    sublabel: 'Analyze a flow with AI',        group: 'ai',          action: 'flow-debug',     hint: 'Press Enter to debug this flow', disabledHint: 'Open a flow first — then press Enter to debug it', disabledSublabel: 'Open a flow first',
     tipTitle: '@debug — Diagnose flow errors', tipBody: 'From Flow Builder after a debug run. Paste the debug log; AI finds the root cause.', tipExample: '@debug\n[paste full debug log]' },
-  { id: 'export',     aliases: 'export query',           label: '@export',   sublabel: 'Run SOQL and view the results', group: 'data',        action: 'export',         labs: 'export', hint: 'Press Enter to open the query runner',
+  { id: 'export',     aliases: 'export query',           label: '@export',   sublabel: 'Run SOQL and view the results', group: 'data',        action: 'export',         hint: 'Press Enter to open the query runner',
     tipTitle: '@export — Run SOQL',       tipBody: 'Run any SELECT query and see the rows. Copy as Excel, CSV or JSON. Read-only, no AI key needed.', tipExample: '@export SELECT Id, Name FROM Account' },
   { id: 'refresh',    aliases: 'refresh reload',         label: '@refresh',  sublabel: 'Reload cached metadata',        group: 'maintenance', action: 'refresh',        hint: 'Press Enter to refresh the flow + object caches',
     tipTitle: '@refresh',                 tipBody: 'Reload the flow, object, app, label and permission set caches.',                    tipExample: '@refresh' }
