@@ -9,19 +9,19 @@
 :root {
   --sf-bg: #fafafa;
   --sf-surface: #ffffff;
-  --sf-ink: #0a0a0a;
-  --sf-ink-soft: #525252;
-  --sf-ink-faint: #a3a3a3;
-  --sf-rule: #e5e5e5;
-  --sf-rule-soft: #f5f5f5;
-  --sf-selection: #f0f0f0;
-  --sf-link: #0066cc;
-  --sf-accent: #5b3fd9; /* the logo's purple */
-  --sf-accent-light: rgba(91, 63, 217, 0.08);
-  --sf-success: #15803d;
+  --sf-ink: #0F1116;
+  --sf-ink-soft: #545A66;
+  --sf-ink-faint: #969BA8;
+  --sf-rule: #DCDCDF;
+  --sf-rule-soft: #F3F3F5;
+  --sf-selection: #EEF0F4;
+  --sf-link: #0B63CE;
+  --sf-accent: #0B63CE;
+  --sf-accent-light: rgba(11, 99, 206, 0.08);
+  --sf-success: #1E7A46;
   --sf-success-soft: #f0fdf4;
   --sf-warn: #b45309;
-  --sf-error: #dc2626;
+  --sf-error: #8E1B14;
   --sf-mono: 'SF Mono', ui-monospace, Menlo, Consolas, 'Liberation Mono', monospace;
   --sf-sans: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
   --sf-radius: 6px;
@@ -240,7 +240,7 @@ select:disabled { cursor: default; opacity: .6; }
   transition: background var(--sf-transition);
 }
 .bp { background: var(--sf-ink); color: #ffffff; }
-.bp:hover { background: #2a2a2a; }
+.bp:hover { background: #22252C; }
 .bp:disabled { background: var(--sf-ink-faint); cursor: not-allowed; }
 .bs { background: var(--sf-rule-soft); color: var(--sf-ink); }
 .bs:hover { background: var(--sf-selection); }
