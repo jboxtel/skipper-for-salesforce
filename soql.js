@@ -9,14 +9,18 @@
 
 var SOQL_HISTORY_KEY = 'sfnavSoqlHistory';
 var SOQL_HISTORY_MAX = 10;
-var SOQL_DESCRIBE_TTL_MS = 30 * 60 * 1000; // 30 minutes
+var SOQL_DESCRIBE_TTL_MS = 6 * 60 * 60 * 1000; // 6 hours — field metadata rarely changes, and the cache is persisted per org
+var SOQL_DESCRIBE_STORAGE_KEY = 'sfnavDescribe';
+var SOQL_DESCRIBE_STORAGE_MAX = 30;        // most-recently-used objects kept in storage; describes are large
 var SOQL_COUNT_TTL_MS = 30 * 60 * 1000;    // 30 minutes — grounding signal is magnitude, not exact value
 var SOQL_COUNT_LIMIT = 1000;               // sample cap: cheaper than COUNT() on large orgs; magnitude is enough to tiebreak
 var SOQL_VALIDATE_RETRIES = 2; // additional attempts after the first generation
 
 var SOQL_RECORDTYPES_TTL_MS = 30 * 60 * 1000;
 
-var _describeCache = {};       // apiName → { fields, ts }
+var _describeCache = {};       // apiName → { fields, ts, used }
+var _describeStoreLoad = null;  // one-time hydrate from chrome.storage.local
+var _describeStoreWrite = Promise.resolve(); // serialise writes
 var _countCache = {};          // apiName → { count: number|null, ts }
 var _recordTypesCache = null;  // { byObject: { apiName: [{developerName, name}] }, ts }
 var _recordTypesPromise = null; // dedupes concurrent loads
@@ -358,9 +362,56 @@ function deriveRelationshipName(fieldName) {
   return null;
 }
 
+// Hydrate the in-memory describe cache from the per-org stored copy, once per
+// page. Storage trouble degrades to "no persisted cache", never to an error.
+function _hydrateDescribeCache() {
+  if (_describeStoreLoad) return _describeStoreLoad;
+  _describeStoreLoad = new Promise(function (resolve) {
+    if (typeof chrome === 'undefined' || !chrome.storage || !chrome.storage.local) { resolve(); return; }
+    var key = getOrgCacheKey(SOQL_DESCRIBE_STORAGE_KEY);
+    try {
+      chrome.storage.local.get(key, function (data) {
+        var stored = data && data[key];
+        if (stored && typeof stored === 'object') {
+          var now = Date.now();
+          Object.keys(stored).forEach(function (apiName) {
+            var e = stored[apiName];
+            if (!e || !Array.isArray(e.fields) || typeof e.ts !== 'number') return;
+            if ((now - e.ts) >= SOQL_DESCRIBE_TTL_MS) return;
+            // A describe fetched since page load is newer than the stored one.
+            if (!_describeCache[apiName]) _describeCache[apiName] = { fields: e.fields, ts: e.ts, used: e.used || e.ts };
+          });
+        }
+        resolve();
+      });
+    } catch (_e) { resolve(); }
+  });
+  return _describeStoreLoad;
+}
+
+function _persistDescribeCache() {
+  _describeStoreWrite = _describeStoreWrite.then(function () {
+    return new Promise(function (resolve) {
+      if (typeof chrome === 'undefined' || !chrome.storage || !chrome.storage.local) { resolve(); return; }
+      var keep = Object.keys(_describeCache)
+        .sort(function (a, b) { return (_describeCache[b].used || 0) - (_describeCache[a].used || 0); })
+        .slice(0, SOQL_DESCRIBE_STORAGE_MAX);
+      var stored = {};
+      keep.forEach(function (apiName) { stored[apiName] = _describeCache[apiName]; });
+      var payload = {};
+      payload[getOrgCacheKey(SOQL_DESCRIBE_STORAGE_KEY)] = stored;
+      try { chrome.storage.local.set(payload, function () { resolve(); }); }
+      catch (_e) { resolve(); }
+    });
+  });
+  return _describeStoreWrite;
+}
+
 async function fetchDescribe(apiName) {
+  await _hydrateDescribeCache();
   var cached = _describeCache[apiName];
   if (cached && (Date.now() - cached.ts) < SOQL_DESCRIBE_TTL_MS) {
+    cached.used = Date.now();
     return cached.fields;
   }
 
@@ -405,8 +456,97 @@ async function fetchDescribe(apiName) {
     return compact;
   });
 
-  _describeCache[apiName] = { fields: fields, ts: Date.now() };
+  _describeCache[apiName] = { fields: fields, ts: Date.now(), used: Date.now() };
+  _persistDescribeCache();
   return fields;
+}
+
+// Rank fields by BM25 over name / label / help text / picklist values, so "renewal
+// date" finds Renewal_Date__c without handing the model a whole describe. Name and
+// label tokens are doubled so they outrank incidental help-text or value hits.
+var FIND_FIELD_DEFAULT_LIMIT = 10;
+var FIND_FIELD_MAX_LIMIT = 25;
+var FIND_FIELD_EXTRA_OBJECTS = 3;   // best-matching objects to describe when none is named
+var FIND_FIELD_MAX_VALUES = 10;
+
+function _fieldDocTokens(f) {
+  // _bm25Tokenise lowercases before its camelCase split, so split here first
+  // ("RenewalDate" → "Renewal Date") or standard-style field names stay one token.
+  var name = (f.name || '').replace(/([a-z0-9])([A-Z])/g, '$1 $2');
+  var core = _bm25Tokenise(name + ' ' + (f.label || ''));
+  var rest = _bm25Tokenise((f.helpText || '') + ' ' + (f.values || []).join(' '));
+  return core.concat(core, rest);
+}
+
+function rankFieldsByQuery(query, objects, limit) {
+  var queryTokens = [];
+  var seen = {};
+  _bm25Tokenise(query).forEach(function (t) { if (!seen[t]) { seen[t] = true; queryTokens.push(t); } });
+  if (!queryTokens.length) return [];
+
+  var docs = [];
+  var df = {};
+  var totalLen = 0;
+  objects.forEach(function (o) {
+    (o.fields || []).forEach(function (f) {
+      var tokens = _fieldDocTokens(f);
+      var tf = {};
+      tokens.forEach(function (t) { tf[t] = (tf[t] || 0) + 1; });
+      Object.keys(tf).forEach(function (t) { df[t] = (df[t] || 0) + 1; });
+      docs.push({ sObject: o.apiName, field: f, tf: tf, len: tokens.length });
+      totalLen += tokens.length;
+    });
+  });
+  var idx = { df: df, n: docs.length, avgdl: docs.length ? totalLen / docs.length : 0 };
+
+  var scored = [];
+  docs.forEach(function (d) {
+    var s = _bm25Score(idx, queryTokens, d);
+    if (s > 0) scored.push({ doc: d, score: s });
+  });
+  scored.sort(function (a, b) { return b.score - a.score; });
+  return scored.slice(0, limit).map(function (x) {
+    var f = x.doc.field;
+    var out = { sObject: x.doc.sObject, name: f.name, label: f.label, type: f.type };
+    if (f.referenceTo) { out.referenceTo = f.referenceTo; if (f.relationshipName) out.relationshipName = f.relationshipName; }
+    if (f.values) {
+      out.values = f.values.slice(0, FIND_FIELD_MAX_VALUES);
+      if (f.values.length > FIND_FIELD_MAX_VALUES) out.valuesTotal = f.values.length;
+    }
+    if (f.helpText) out.helpText = f.helpText;
+    ['notFilterable', 'notGroupable', 'notSortable', 'notAggregatable'].forEach(function (k) { if (f[k]) out[k] = true; });
+    return out;
+  });
+}
+
+// Search for fields by business term. With sObject: that object only. Without:
+// every object whose describe is already cached for this org, plus the few
+// objects whose names best match the query (described on demand).
+async function findFields(query, opts) {
+  opts = opts || {};
+  var limit = Math.min(Math.max(parseInt(opts.limit || FIND_FIELD_DEFAULT_LIMIT, 10) || FIND_FIELD_DEFAULT_LIMIT, 1), FIND_FIELD_MAX_LIMIT);
+  var objects = [];
+
+  if (opts.sObject) {
+    objects.push({ apiName: opts.sObject, fields: await fetchDescribe(opts.sObject) });
+  } else {
+    await _hydrateDescribeCache();
+    var now = Date.now();
+    var names = Object.keys(_describeCache).filter(function (n) { return (now - _describeCache[n].ts) < SOQL_DESCRIBE_TTL_MS; });
+    pickBM25Candidates(query, FIND_FIELD_EXTRA_OBJECTS).forEach(function (o) {
+      if (names.indexOf(o.apiName) === -1) names.push(o.apiName);
+    });
+    var fetched = await Promise.all(names.map(function (n) {
+      return fetchDescribe(n).then(function (fields) { return { apiName: n, fields: fields }; }, function () { return null; });
+    }));
+    objects = fetched.filter(Boolean);
+  }
+
+  return {
+    query: query,
+    searched: objects.map(function (o) { return o.apiName; }),
+    matches: rankFieldsByQuery(query, objects, limit)
+  };
 }
 
 // Sampled record count. Used to bias the model toward the object the org

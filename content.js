@@ -2038,6 +2038,7 @@
       case 'runSoql':         return 'SOQL: ' + (input.query || '');
       case 'runToolingSoql':  return 'Tooling API SOQL: ' + (input.query || '');
       case 'describeSObject': return 'Described object ' + (input.sObject || '');
+      case 'findField':       return 'Searched fields for "' + (input.query || '') + '"' + (input.sObject ? ' on ' + input.sObject : '');
       case 'getFieldHistory': return 'Field history for record ' + (input.recordId || '');
       case 'searchApex':      return 'Searched Apex source for "' + (input.query || '') + '"';
       case 'searchFlows':     return 'Searched active Flows for "' + (input.query || '') + '"';
@@ -2095,6 +2096,7 @@
     runSoql:           'Running SOQL',
     runToolingSoql:    'Querying Tooling API',
     describeSObject:   'Describing object',
+    findField:         'Searching fields',
     getFieldHistory:   'Reading field history',
     searchApex:        'Searching Apex',
     readApexClass:     'Reading Apex class',

@@ -89,6 +89,7 @@ function buildAskSystemPrompt(ctx, hasImage) {
     '   "Why can\'t I see this record / why is X read-only?" → runToolingSoql for FieldPermissions / ObjectPermissions for the running user\'s Profile/PermissionSets, or describeSObject to check field-level metadata.',
     '   "What automation runs on save?" → the pre-loaded list IS the answer for this object. Read it back to the user; only use searchApex/searchFlows if they ask which one does a specific behaviour.',
     '   "Why did the related X not get created?" → runSoql on the child object filtering on the lookup back to this record, then searchFlows or searchApex for whatever should create it (cross-object — the pre-loaded list is for the current object only).',
+    '   "Which field holds X?" / user names a concept rather than an API name → findField("X") (add sObject when you know the object) before describeSObject; it returns only the best-matching fields.',
     '   "Which object holds X?" → runToolingSoql("SELECT SobjectType, Name FROM RecordType WHERE Name LIKE \'%X%\' AND IsActive = true LIMIT 25") to surface record types that carry that business term. Also try runToolingSoql on EntityDefinition filtering Label or QualifiedApiName.',
     '   "How does process X work / what automation exists for X?" → searchFlows("X") and searchApex("X") first, then readApexClass or runToolingSoql on Flow metadata for bodies.',
     '- Cap yourself: at most 4 tool calls per question. If you still don\'t know after that, say so and ask one focused follow-up.',
@@ -380,13 +381,26 @@ var ASK_TOOLS = [
   },
   {
     name: 'describeSObject',
-    description: 'Return the field list (API name, label, type, picklist values, help text, references) for an sObject. Use this to learn what fields exist before querying, or to read field help text.',
+    description: 'Return the full field list (API name, label, type, picklist values, help text, references) for an sObject. The result can be large on wide objects — prefer findField when you are looking for a specific concept.',
     input_schema: {
       type: 'object',
       properties: {
         sObject: { type: 'string', description: 'API name of the sObject, e.g. "Account" or "Product2".' }
       },
       required: ['sObject']
+    }
+  },
+  {
+    name: 'findField',
+    description: 'Search for fields by business term, ranked by relevance across API name, label, help text and picklist values. Use this FIRST when the user mentions a concept ("renewal date", "churn risk") and you need the field that holds it — it returns a few matching fields instead of a whole object. Pass sObject to search one object; omit it to search every object already described for this org plus the objects whose names best match the term.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        query:   { type: 'string', description: 'The business term or field-name fragment, e.g. "renewal date". Minimum 3 characters.' },
+        sObject: { type: 'string', description: 'Optional. Restrict the search to one sObject API name, e.g. "Opportunity".' },
+        limit:   { type: 'integer', description: 'Max fields to return (default 10, max 25).' }
+      },
+      required: ['query']
     }
   },
   {
@@ -522,6 +536,15 @@ async function toolDescribeSObject(input) {
   if (typeof fetchDescribe !== 'function') throw new Error('describe helper unavailable');
   var fields = await fetchDescribe(input.sObject);
   return { sObject: input.sObject, fieldCount: fields.length, fields: fields };
+}
+
+async function toolFindField(input) {
+  if (typeof findFields !== 'function') throw new Error('field search unavailable');
+  var query = String(input.query || '').trim();
+  if (query.length < 3) throw new Error('query must be at least 3 characters');
+  var sObject = input.sObject ? String(input.sObject).trim() : '';
+  if (sObject && !/^[A-Za-z0-9_]+$/.test(sObject)) throw new Error('Invalid sObject');
+  return await findFields(query, { sObject: sObject, limit: input.limit });
 }
 
 async function toolGetFieldHistory(input) {
@@ -752,6 +775,7 @@ async function executeTool(name, input) {
     case 'runSoql':           return await toolRunSoql(input);
     case 'runToolingSoql':    return await toolRunToolingSoql(input);
     case 'describeSObject':   return await toolDescribeSObject(input);
+    case 'findField':         return await toolFindField(input);
     case 'getFieldHistory':   return await toolGetFieldHistory(input);
     case 'searchApex':        return await toolSearchApex(input);
     case 'searchFlows':       return await toolSearchFlows(input);
@@ -775,7 +799,7 @@ function postMessageStep(body) {
 }
 
 // Build the first-turn user content (screenshot + page context + question).
-function buildInitialUserContent(image, ctx, question) {
+function buildInitialUserContent(image, ctx, question, glossaryAnchorBlock) {
   var content = [];
   if (image && image.data) {
     content.push({
@@ -783,12 +807,10 @@ function buildInitialUserContent(image, ctx, question) {
       source: { type: 'base64', media_type: image.mediaType || 'image/jpeg', data: image.data }
     });
   }
-  var text = [
-    'Page context:',
-    formatAskOrgContext(ctx),
-    '',
-    'Question: ' + question.trim()
-  ].join('\n');
+  var lines = ['Page context:', formatAskOrgContext(ctx), ''];
+  if (glossaryAnchorBlock) lines.push(glossaryAnchorBlock, '');
+  lines.push('Question: ' + question.trim());
+  var text = lines.join('\n');
   // cache_control here makes the entire first-turn prefix (tools + system +
   // screenshot + page context + question) a single cached unit. The agentic
   // loop runs 2-6 turns within seconds, so every turn after the first reads
@@ -843,12 +865,23 @@ async function runAsk(question, onActivity, conversation, options) {
     var image = both[0];
     enrichedCtx = both[1];
 
+    // Org vocabulary learned from past @soql/@ask runs. Fire-and-degrade: a
+    // lookup failure must never block the question.
+    var glossaryAnchorBlock = '';
+    try {
+      if (typeof glossaryLookupForPrompt === 'function' && typeof formatGlossaryAnchorBlock === 'function') {
+        glossaryAnchorBlock = formatGlossaryAnchorBlock(await glossaryLookupForPrompt(question));
+      }
+    } catch (gErr) {
+      console.warn('sfnav: glossary lookup failed', gErr.message);
+    }
+
     var systemPrompt = buildAskSystemPrompt(enrichedCtx, !!image);
     systemBlocks = [
       { type: 'text', text: systemPrompt, cache_control: { type: 'ephemeral' } }
     ];
     messages = [
-      { role: 'user', content: buildInitialUserContent(image, enrichedCtx, question) }
+      { role: 'user', content: buildInitialUserContent(image, enrichedCtx, question, glossaryAnchorBlock) }
     ];
   }
 
@@ -1024,6 +1057,10 @@ function summarizeToolResult(name, result) {
   }
   if (name === 'describeSObject') {
     return (result.fieldCount || 0) + ' fields';
+  }
+  if (name === 'findField') {
+    var m = result.matches ? result.matches.length : 0;
+    return m + ' field' + (m === 1 ? '' : 's');
   }
   if (name === 'searchApex') {
     var h = result.totalHits || 0;

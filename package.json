@@ -12,6 +12,8 @@
     "eval:flow-debug": "node test/flow-debug-eval.js",
     "test:flow-debug-validator": "node test/flow-debug-validator-test.js",
     "test:org-glossary": "node test/org-glossary-test.js",
+    "test:describe-cache": "node test/describe-cache-test.js",
+    "test:ask": "node test/ask-test.js",
     "test:soql-semantic": "node test/soql-semantic-test.js",
     "test:soql-grounding": "node test/soql-grounding-test.js",
     "test:links": "node test/links.js"

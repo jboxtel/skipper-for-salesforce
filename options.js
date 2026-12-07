@@ -926,6 +926,7 @@ var ORG_DATA_BASES = [
   'sfnavOrgGlossary',                                   // learned org terms
   'sfnavCustomObjects', 'sfnavApps', 'sfnavFlows',      // cached metadata (cache-factory
   'sfnavLabels', 'sfnavPermsets', 'sfnavUsers',         // also writes <base>LoadedAt)
+  'sfnavDescribe',                                      // per-object field lists
   'sfnavApiBasePath'
 ];
 
