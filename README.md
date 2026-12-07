@@ -2,177 +2,191 @@
 
 # Skipper for Salesforce
 
-**Grounded AI and a command palette for Salesforce — schema-backed, read-only, bring your own key.**
+**A command palette for Salesforce, with AI that reads your org before it answers. Read-only, and you bring your own key.**
 
-Ask an LLM about your Salesforce org and it hands you confident answers about fields, flows, and queries that don't exist. The model leans on whatever Salesforce documentation happened to be in its training data, and never checks against the org you're actually in. Skipper goes the other way: every AI feature pulls live context from *your* org (real field API names, picklist values, flow metadata, Apex source, field history) before the model says a word. The model never gets to invent a field, a flow node, or a query.
+Press `⌘⇧K` (Mac) or `Ctrl+Shift+K` (Windows/Linux) on any Salesforce page, type a few letters, and go where you need to be. Objects, flows, apps, custom metadata, labels, users, permission sets and Setup pages are all one search away. You don't have to click through Setup.
 
-On top of that grounded AI layer sits a keyboard-first command palette (`⌘⇧K` / `Ctrl+Shift+K`) that fuzzy-matches every object, flow, Lightning app, custom metadata type, custom label, permission set, and Setup page in your org.
+Skipper also has a few AI features. If you ask a general-purpose chatbot about your org, it will happily make up field names, picklist values and flows that don't exist, because it has never seen your org. Skipper looks up the real metadata first: field API names, picklist values, flow definitions, Apex source. Then it hands that to the model with your question.
 
-Strictly read-only — no DML, no anonymous Apex, no metadata writes. There is no backend; your key and your data stay in your browser.
+It can only read. Every request to Salesforce goes through a single function that rejects anything other than a GET, so neither you nor the AI can change data or metadata through Skipper.
 
-## Who is this for?
+## Who it's for
 
-Salesforce developers, consultants, and admins, especially anyone who hops between client orgs and sandboxes, or who has to support an org they didn't build. Generic AI guesses at what a "typical" `Product2` looks like, but in real orgs half the fields have been renamed and the picklist values it confidently invents were never valid in your org. Skipper reads your org's actual schema before the model says a word. A developer gets a query that runs, and an admin gets an answer to *"which flow updated this field?"* grounded in their actual org, because the grounding does the heavy lifting, not the prompt.
+Admins, developers, architects and consultants. It's especially useful if you switch between client orgs and sandboxes all day, or support an org someone else built. Real orgs drift away from the standard data model: fields get renamed, picklists get customised, and nobody remembers which flow sets which field. Skipper works from what's actually in the org you have open.
 
-## Install browser extension
+## Install
 
-1. Install from the [Chrome Web Store](https://chromewebstore.google.com/detail/skipper-for-salesforce/gjgleklcolffnmdaededpmcolieodmpc)
-2. (For the AI assistants) Right-click the extension icon → **Options** → pick a provider (ChatGPT/OpenAI, Claude, Gemini, or OpenRouter) and paste your API key. Gemini has a free tier; the others are pay-as-you-go directly by the provider. With ChatGPT Plus or Pro you can instead sign in with ChatGPT and skip the key.
+1. Install it from the [Chrome Web Store](https://chromewebstore.google.com/detail/skipper-for-salesforce/gjgleklcolffnmdaededpmcolieodmpc).
+2. To use the AI features, right-click the extension icon, open **Options** and choose a provider: ChatGPT/OpenAI, Claude, Gemini or OpenRouter. Then paste your API key. Gemini has a free tier. The others charge you directly, per use. If you have ChatGPT Plus or Pro, you can sign in with ChatGPT instead of using a key.
 
-## Local development
-
-To run skipper in devlopment, clone the repo and open `chrome://extensions`, enable **Developer mode** (top-right), click **Load unpacked**, select the project folder.
-
-Skipper knows its running _unpacked_ and will add a `DEV_MODE=true` and set `.sfnav-dev` class so you can style it.
-
-`npm run test:links` opens every Setup quick-link in the org the Salesforce CLI is logged into and reports the ones that no longer load. A GitHub Action runs it every Monday against a Developer Edition org, which is always on the latest release, so a renamed Setup page shows up before users hit it.
+The command palette and `@export` don't need a key.
 
 ## Screenshots
 
 | | |
 |---|---|
 | ![Command palette](screenshots/command-palette.png) | ![Object search](screenshots/object-search.png) |
-| Open Skipper from anywhere — search objects, flows, apps, custom metadata, labels, permission sets, and Setup pages | Drill into any object with `@` — fields, record types, layouts, and more |
+| Open Skipper from anywhere and search your whole org | `@object` takes you to an object's fields, record types, layouts and more |
 | ![Flow browser](screenshots/flow-browser.png) | ![SOQL Generator](screenshots/soql-generator.png) |
-| Browse and filter every flow in your org with `@flow` | Generate SOQL from natural language, grounded in your org's real schema |
+| `@flow` lists every flow in the org | `@soql` writes a query using the org's real fields |
 | ![AI assistant](screenshots/ask-ai.png) | |
-| Ask questions about your org with `@ask` — grounded in real metadata | |
-
-## AI assistants
-
-Three AI features. Each one grounds the model in your org before answering:
-
-- **`@soql`** fetches the object's describe (real API names, types, references, picklist values) and validates the generated query against the Salesforce planner. Fields that don't exist can't make it through.
-- **`@debug`** loads the flow's full metadata from the Tooling API alongside your debug output, so the model reasons about the *actual* flow definition — not your description of it.
-- **`@ask`** runs an agentic tool loop that executes read-only SOQL, sObject describes, Apex and Flow source searches, and field-history reads to ground its answer in what's really in your org.
-
-All three are strictly read-only, and **you own the outcome**: Skipper hands you a query, an analysis, or a suggested fix — you decide whether to act on it. 
-
-Bring your own provider key — **ChatGPT/OpenAI**, **Claude**, **Gemini**, or **OpenRouter**, chosen in Options — or sign in with ChatGPT and use your Plus or Pro plan. Your key is stored locally in this browser; prompts go directly to the provider you picked.
-
-### `@ask` — Page Assistant
-
-Take a screenshot of any Salesforce page and ask what's going on — why a validation rule is firing, what a permission setting means, where a custom field gets populated.
-
-Instead of guessing from the screenshot alone, the model works through an agentic tool loop: it runs read-only SOQL, describes sObjects, searches Apex and Flow source, and reads field history until it has enough real org context to answer.
-
-Your last 5 questions and answers are kept per org, so you can reopen `@ask` and page back through previous threads.
-
-### `@soql` — SOQL Generator
-
-Describe what you want in plain English — *"active products in the Hardware family with a standard price set"* — and Skipper:
-
-1. Finds the most likely object from your org's schema (here, `Product2`).
-2. Fetches that object's describe (cached for 30 minutes) so the model sees real field API names, types, references, and picklist values *for this org* — including whether `Hardware` is actually a valid `Family` value, what the field is called if your team renamed it, and which custom fields exist alongside the standard ones.
-3. Sends the focused schema and your prompt to your chosen provider.
-4. Returns a `SELECT` query using only fields that actually exist on the object, validated against the Salesforce planner.
-
-This is what the grounding pipeline buys you: the same prompt against two different orgs produces two different queries, because the model is reading each org's real schema instead of guessing from what a "typical" Product2 looks like.
-
-Copy the query, or press **Run** to open it in [`@export`](#export--query-runner) and see the rows right away. Skipper only runs a query when you press Run.
-
-### `@export` — Query runner
-
-Run any SOQL `SELECT` against the org you're on and see the results in the palette, similar to Data Export in Salesforce Inspector. No AI provider or API key is needed.
-
-- Write or paste a query and press `⌘↵` / `Ctrl+↵`. Every page of results is loaded (up to 50,000 rows), and Stop cancels a long run.
-- Autocomplete suggests object names after `FROM`, fields and relationships (`Owner.`) in `SELECT` / `WHERE` / `ORDER BY`, and picklist values inside quotes. Press `Tab` to accept.
-- Parent lookups become columns like `Owner.Name`. Child subqueries show a row count, with the rows in a tooltip. Ids link to the record. Click a column header to sort.
-- **Copy Excel** (tab-separated, pastes straight into Excel or Sheets), **Copy CSV**, **Copy JSON**, or **Download CSV**.
-- Your last 10 queries per org appear under **Recent**.
-
-`@export SELECT Id, Name FROM Account` opens the runner with that query filled in. It's read-only like everything else: only `SELECT` is accepted, and requests go through the GET-only transport. Results stay in your browser.
-
-### `@debug` — Flow Debug Assistant
-
-When a flow doesn't behave the way you expected:
-
-1. Open the flow in Flow Builder and run a Debug session as you normally would.
-2. Copy the **Debug Details** panel output.
-3. Press `⌘⇧K` and select **`@debug`** under **AI Tools** (only enabled when you're on a Flow Builder page).
-4. Paste the debug output, optionally add a sentence about what you expected, and click **Analyze**.
-
-Skipper fetches the flow's metadata from the Tooling API, sends it together with your debug output to your chosen provider, and returns a **summary**, **root cause**, and **suggested fix**.
+| `@ask` answers questions about the page you're on | |
 
 ## Command palette
 
-Press `⌘⇧K` (Mac) or `Ctrl+Shift+K` (Windows/Linux) on any Salesforce page. Start typing to fuzzy-match across every object, flow, Lightning app, custom metadata type, custom label, permission set, and Setup quick-link in your org. Type `@` alone to see every scoped picker.
+Start typing to search everything at once, or type `@` to see the commands. Type a command on its own to open its list, or add a search term (`@flow renewal`) to open it already filtered. Paste a record ID to go straight to that record.
 
-| Shortcut | What it does |
+| Command | What it does |
 | --- | --- |
-| `@object` | Drill into any object's Fields & Relationships, Validation Rules, Page Layouts, Triggers, Record Types, Sharing Rules, and more |
-| `@flow` | Browse every active and inactive flow in your org |
-| `@app` | Fuzzy-search Lightning apps and jump to `/lightning/app/<DurableId>` |
-| `@cmd` | Browse Custom Metadata Types and jump straight to **Manage Records** or the Object Manager definition — skips four clicks through Setup |
-| `@label` | Fuzzy-search Custom Labels across MasterLabel, API name, and value |
-| `@permset` | Open any permission set in the org by name (real admin-managed sets, not the hidden profile-backed ones) |
-| `@setup` | Filter the full Setup pages registry without leaving the palette |
-| `@export` | Run SOQL and view, copy, or download the results |
-| `refresh` | Re-fetch flows, apps, objects, labels, and permission set caches |
+| `@object` | Go to an object's Fields & Relationships, Validation Rules, Page Layouts, Triggers, Record Types, Sharing Rules and more |
+| `@flow` | Any flow in the org, active or inactive. Flows open on their current version. |
+| `@app` | Any Lightning app |
+| `@cmd` | Custom Metadata types. Go straight to **Manage Records** or the type's definition. |
+| `@label` | Custom Labels, searched by label, API name or value |
+| `@user` | Anyone in the org |
+| `@permset` | Permission sets by name (only the ones admins create, not the hidden ones behind profiles) |
+| `@setup` | The full list of Setup pages |
+| `@export` | Run SOQL and view, copy or download the results |
+| `refresh` | Reload the cached lists of flows, apps, objects, labels and permission sets |
 
-Type the shortcut alone to open the picker, or `@cmd foo` / `@flow foo` / `@object foo` to open it pre-filtered. Backspace on an empty input goes back; Escape closes the palette.
+Backspace in an empty search box goes back a step, and Escape closes the palette.
 
-Works in production and sandboxes — `*.lightning.force.com`, `*.my.salesforce.com`, `*.salesforce-setup.com`, and `*.force.com`.
+It works in production and sandboxes, on `*.lightning.force.com`, `*.my.salesforce.com`, `*.salesforce-setup.com` and `*.force.com`.
 
-## Privacy and credentials
+## `@export`: run queries
 
-Full policy in [PRIVACY.md](PRIVACY.md). Short version:
+Run any SOQL `SELECT` against the org you're in and see the rows in the palette. It works much like Data Export in Salesforce Inspector. You don't need an AI key.
 
-**There is no backend.** No server, no analytics, no telemetry. Your data stays in your browser. The only outbound traffic this extension produces is:
+- Write or paste a query and press `⌘↵` / `Ctrl+↵`. Skipper loads every page of results, up to 50,000 rows. Press Stop to cancel a long run.
+- **Autocomplete:** it suggests objects after `FROM`, fields and relationships (`Owner.`) in `SELECT`, `WHERE` and `ORDER BY`, and picklist values inside quotes. Press `Tab` to accept a suggestion.
+- **Results:**
+  - Parent lookups get their own columns, like `Owner.Name`.
+  - Child subqueries show a row count, and you can hover to see the rows.
+  - Ids link to the record, and you can sort by any column.
+- **Getting the data out:** Copy Excel (tab-separated, so it pastes straight into Excel or Google Sheets), Copy CSV, Copy JSON or Download CSV.
+- **Recent:** your last 10 queries for each org are listed there.
 
-- Calls to your own Salesforce org — the same REST and Tooling APIs the UI you're using already calls.
-- Calls to your chosen AI provider (`generativelanguage.googleapis.com` for Gemini, `api.anthropic.com` for Claude, `api.openai.com` for OpenAI, or `openrouter.ai` for OpenRouter; plus `auth.openai.com` if you sign in with ChatGPT), but **only** when you actively use an AI feature and **only** if you've configured a key or sign-in for that provider. If you never set a key, no data ever leaves your browser to any AI provider.
+You can also type `@export SELECT Id, Name FROM Account` in the palette to open the runner with that query filled in. Only `SELECT` is accepted, and the results stay in your browser.
 
-When you do use an AI feature, the prompt — and for `@debug` the flow metadata, for `@ask` the page screenshot plus any tool-call results — is sent to the provider you selected under your own API key or ChatGPT sign-in, subject to that provider's terms. None of it passes through infrastructure I control.
+## AI features
 
-Your API key or ChatGPT sign-in is stored in `chrome.storage.local` (local to this browser profile, not synced) and is read by the extension's service worker, not by page scripts — so it never lands in a context where a third-party script on the Salesforce page could see it.
+Each of these looks things up in your org before the model writes anything. They only read, and they only give you a query, an explanation or a suggested fix. What you do with it is up to you.
+
+### `@ask`
+
+Ask about the page you're on. Why a validation rule fires, what a permission setting does, where a custom field gets filled in. Skipper attaches a screenshot of the page if you want it to.
+
+The model doesn't guess from the screenshot. It can look things up as it goes:
+- run read-only SOQL,
+- describe objects,
+- find a field from a plain description like "renewal date",
+- search Apex and Flow source,
+- read field history.
+
+It stops once it has enough to answer, and you can ask two follow-up questions. Your last 5 conversations are saved for each org.
+
+### `@soql`
+
+Describe the query you want, for example *"active products in the Hardware family with a standard price set"*. Skipper then:
+
+1. Works out which object you mean (here, `Product2`).
+2. Fetches that object's fields from your org, including API names, types, lookups and picklist values. It checks whether `Hardware` really is a `Family` value in this org, and what a renamed field is called now. Field lists are cached for each org for 6 hours.
+3. Sends those fields and your request to the model.
+4. Checks the query with Salesforce's query planner before you see it. A query that uses a field that doesn't exist doesn't get through.
+
+Because it reads each org's own fields, the same request can produce different queries in two different orgs. That's how it should be.
+
+Copy the query, or press **Run** to open it in `@export`. Skipper never runs a query unless you press Run.
+
+### `@debug`
+
+When a flow doesn't do what you expected:
+
+1. Open the flow in Flow Builder and run Debug as usual.
+2. Copy the **Debug Details** output.
+3. Press `⌘⇧K` and pick **`@debug`**. It's only available on Flow Builder pages.
+4. Paste the output, add a sentence about what you expected if you like, and click **Analyze**.
+
+Skipper fetches the flow's definition through the Tooling API and sends it along with your debug output. You get back a summary, the likely cause and a suggested fix.
+
+### Providers
+
+Choose ChatGPT/OpenAI, Claude, Gemini or OpenRouter in Options, or sign in with ChatGPT and use your Plus or Pro plan. Prompts go straight from your browser to the provider you chose.
+
+## Privacy
+
+The full policy is in [PRIVACY.md](PRIVACY.md). In short:
+
+- **No analytics or tracking.** Skipper sends no telemetry and has no server in the path of the palette or the AI features.
+- **Your Salesforce org.** Skipper calls the same REST and Tooling APIs that the Salesforce pages you're using already call.
+- **AI providers.** Skipper only contacts a provider when you use an AI feature, and only if you've added a key or signed in for that provider. It sends:
+  - your question,
+  - the screenshot, if you attached one (`@ask`),
+  - the flow definition (`@debug`),
+  - the results of any lookups the model ran.
+
+  If you never set up a provider, nothing goes to one.
+- **Feedback form.** This is the one thing that reaches a server we run (on Supabase). It sends only when you type a message and press submit.
+
+Your API key or ChatGPT sign-in is stored in `chrome.storage.local`, which isn't synced. Only the extension's service worker reads it, never a script on the Salesforce page, so other scripts on the page can't get to it.
 
 ## Permissions
 
 | Permission | Why |
 | --- | --- |
-| `cookies` (Salesforce hosts) | Read the `sid` session cookie so we can call your org's REST API for the object/flow lists. The cookie value never leaves the browser except as the `Authorization` header on a request to that same org. |
-| `storage` | Cache custom-object metadata, flow list, SOQL history, your provider choice, and the API key locally. |
-| `scripting` + `activeTab` | Inject the palette UI into the active Salesforce tab when you press the shortcut. |
-| `host_permissions` (Salesforce hosts) | Call the Salesforce REST and Tooling APIs against the org you're already logged into. |
-| `host_permissions` (AI providers) | Call the provider you selected when you use `@soql`, `@debug`, or `@ask`. Traffic only goes to the provider you have a key for. |
-| Optional `http://127.0.0.1/*` | Asked for only when you sign in with ChatGPT: OpenAI returns the sign-in to a local address, and Skipper reads it from the sign-in tab. |
-
-## Architecture
-
-```
-manifest.json          Manifest v3 declaration (see content_scripts.js for the canonical load order)
-background.js          Service worker: session cookie lookup, screenshot capture, AI provider proxy
-providers.js           Anthropic <-> Gemini/OpenAI/OpenRouter/ChatGPT-plan adapter so content scripts stay provider-agnostic
-chatgpt-auth.js        Sign in with ChatGPT: OAuth sign-in, token refresh, sign-out
-content scripts        Palette UI, command resolution, per-org caches (objects, flows, apps, labels,
-                       permission sets, custom metadata types) and the three AI features
-                       (@soql, @debug, @ask), the @export query runner, and the read-only
-                       askFetch transport gate
-options.{html,js,css}  Settings page (provider, API key, model)
-```
+| `cookies` (Salesforce hosts) | To read the `sid` session cookie so Skipper can call your org's API. The cookie is only sent back to that same org. |
+| `storage` | Keeps cached metadata, query history, your settings and your API key in the browser. |
+| `scripting` + `activeTab` | Adds the palette to the Salesforce tab when you press the shortcut. |
+| `host_permissions` (Salesforce hosts) | Lets Skipper call the REST and Tooling APIs of the org you're logged into. |
+| `host_permissions` (AI providers) | Lets Skipper call the provider you chose when you use `@soql`, `@debug` or `@ask`. |
+| Optional `http://127.0.0.1/*` | Only requested when you sign in with ChatGPT. OpenAI sends the sign-in back to a local address, and Skipper picks it up from the sign-in tab. |
 
 ## FAQ
 
-### How does it work across multiple orgs?
+### How does it handle multiple orgs?
 
-Caches, session cookies, and AI grounding calls are all scoped to the host of the active tab. Switch from your prod tab to a sandbox tab and Skipper automatically picks up the sandbox's `sid` cookie, hits the sandbox's REST and Tooling APIs, and reads from a separate cache namespace — no logout, no setting toggle, no manual cache flush. The same `@soql` prompt typed against two orgs produces two different queries, because each describe call runs against a different org's schema.
+Everything is keyed to the org in the current tab: caches, the session and the AI lookups. Switch from a production tab to a sandbox tab and Skipper uses the sandbox's session and the sandbox's own cache. You don't need to log out or change any settings.
 
-### Does Skipper work if I don't have extensive rights in the org?
+### What if I don't have many permissions in the org?
 
-Skipper acts as your logged-in user, so it can only see what your profile already allows. The command palette, `@soql`, and `@export` work with normal Read access. `@debug` and `@ask` read Flow and Apex source via the Tooling API, which typically requires `View All Setup` (most admin profiles have it; most standard users don't). If a permission blocks a call, you'll see the Salesforce API error rather than a fabricated answer.
+Skipper works as your logged-in user, so it sees what you can see and nothing more. The palette, `@soql` and `@export` work with normal read access. `@debug` and `@ask` read Flow and Apex source through the Tooling API, which usually needs **View All Setup**. Most admin profiles have it, and most standard users don't. If a permission blocks a call, you'll see the Salesforce error. The model won't paper over it with a made-up answer.
 
-### Why bring-your-own-key?
+### Why bring your own key?
 
-Two reasons. Your prompts, screenshots, and tool-call results never pass through infrastructure I control — they go straight from your browser to the provider under your own account, subject to whatever DPA you already have with them. And it lets you pick the provider (ChatGPT/OpenAI, Claude, Gemini, or OpenRouter) that your team's policy or budget already approves; you're not locked into mine.
+There are two reasons:
+- **Your data doesn't pass through us.** Your prompts, screenshots and lookup results go straight to the provider under your own account, covered by whatever agreement your company already has with them.
+- **You choose the provider.** You can use whichever one your team's policy or budget already allows.
 
-### Why strictly read-only?
+### Why read-only?
 
-We've all watched AI confidently invent fields that don't exist, update records it shouldn't have touched, and delete things it had no business deleting. Skipper makes that class of mistake impossible. The read-only boundary is enforced at the transport layer (`askFetch` in `ask.js`), not just by prompting, so any non-GET request is rejected before it leaves the browser. You get the leverage of AI without the risk of an autonomous write.
+AI tools have a habit of confidently updating or deleting things they shouldn't touch. In Skipper that can't happen, because it's blocked in code, not just discouraged in the prompt:
+- **`sfFetch` (`shared.js`):** every Salesforce request goes through it, and it rejects anything that isn't a GET or that has a body.
+- **`askFetch` (`ask.js`):** `@ask` goes through this as well, and it also limits which API paths the model can reach.
+
+## Development
+
+Clone the repo, open `chrome://extensions`, turn on **Developer mode** and click **Load unpacked**. Then select the project folder.
+
+When it's loaded unpacked, Skipper sets `DEV_MODE=true` and adds a `.sfnav-dev` class so you can tell it apart from the store version.
+
+- `npm test` runs the unit tests.
+- `npm run e2e` runs the end-to-end tests against the org the Salesforce CLI is logged into.
+- `npm run test:links` opens every Setup link in that org and reports the ones that no longer load. Run it now and then, since Salesforce renames Setup pages from time to time.
+- `./package.sh` builds `skipper.zip` for the Chrome Web Store.
+
+```
+manifest.json          Manifest v3 (content_scripts.js lists the load order)
+background.js          Service worker: session cookie, screenshots, calls to AI providers
+providers.js           Translates between the Claude, Gemini, OpenAI, OpenRouter and ChatGPT-plan APIs
+chatgpt-auth.js        Sign in with ChatGPT: sign-in, token refresh, sign-out
+content scripts        The palette, commands, per-org caches, the AI features, @export,
+                       and the read-only sfFetch / askFetch gates
+options.{html,js,css}  Options page
+```
 
 ## Changelog
 
-See [CHANGELOG.md](CHANGELOG.md) for the version history.
+See [CHANGELOG.md](CHANGELOG.md).
 
 ## License
 
